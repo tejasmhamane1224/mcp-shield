@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "defaultAction": "require_approval",
+  "rules": [
+    { "match": "exec*", "action": "deny", "reason": "Shell execution denied by policy." },
+    { "match": "shell*", "action": "deny", "reason": "Shell execution denied by policy." },
+    { "match": "run_command", "action": "deny", "reason": "Arbitrary command execution denied." },
+    { "match": "*delete*", "action": "require_approval", "reason": "Destructive deletion requires approval." },
+    { "match": "*drop*", "action": "require_approval", "reason": "Destructive database operation requires approval." },
+    { "match": "sql_execute", "action": "require_approval", "reason": "Raw SQL execution requires approval." },
+    { "match": "read_*", "action": "allow", "reason": "Read-only tool allowed with guards." },
+    { "match": "list_*", "action": "allow", "reason": "List tool allowed." },
+    { "match": "search_*", "action": "allow", "reason": "Search tool allowed." },
+    { "match": "get_*", "action": "allow", "reason": "Read-only getter allowed." }
+  ],
+  "guards": {
+    "blockPathTraversal": true,
+    "sensitivePathPatterns": [".env", ".ssh", "id_rsa", "id_ed25519", "credentials", ".aws/", ".npmrc", "secrets.json"],
+    "blockDestructiveSql": true,
+    "redactSecrets": true,
+    "maxOutputBytes": 65536,
+    "maxCallsPerSession": 100,
+    "maxRepeatedCalls": 3,
+    "windowSize": 12
+  }
+}

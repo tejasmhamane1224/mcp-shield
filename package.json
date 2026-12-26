@@ -1,0 +1,33 @@
+{
+  "name": "mcp-shield",
+  "version": "1.0.0",
+  "description": "Zero-dependency runtime firewall, rug-pull scanner, prompt-injection sanitizer, circuit breaker, and hash-chained audit proxy for Model Context Protocol (MCP) servers.",
+  "type": "module",
+  "bin": {
+    "mcp-shield": "./dist/src/cli.js"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "demo": "npm run build && node dist/src/cli.js demo"
+  },
+  "keywords": [
+    "mcp",
+    "security",
+    "firewall",
+    "ai-agents",
+    "prompt-injection",
+    "audit",
+    "circuit-breaker"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
