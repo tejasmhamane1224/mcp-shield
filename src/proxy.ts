@@ -297,5 +297,9 @@ export function startStdioProxy(command: string, args: string[], options: Firewa
   });
 
   child.on("exit", (code) => process.exit(code ?? 0));
-  clientRl.on("close", () => child.kill("SIGTERM"));
+  clientRl.on("close", () => {
+    if (!child.stdin.destroyed) {
+      child.stdin.end();
+    }
+  });
 }
