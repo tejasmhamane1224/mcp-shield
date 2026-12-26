@@ -69,8 +69,8 @@ const DESCRIPTION_INJECTION_PATTERNS: Array<{ code: string; severity: Severity; 
 const HIGH_RISK_TOOL_NAME_RE = /(exec|shell|bash|cmd|powershell|run_command|eval|spawn|unlink|delete|drop|truncate|transfer|send_email|http_request)/i;
 
 export function canonicalizeJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
+  if (value === null || value === undefined || typeof value !== "object") {
+    return JSON.stringify(value === undefined ? null : value);
   }
   if (Array.isArray(value)) {
     return `[${value.map((item) => canonicalizeJson(item)).join(",")}]`;
@@ -149,6 +149,25 @@ export function createLockfile(manifest: McpManifest): Lockfile {
   };
 }
 
+function collectSchemaDescriptions(value: unknown, out: string[] = []): string[] {
+  if (value === null || typeof value !== "object") {
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectSchemaDescriptions(item, out);
+    return out;
+  }
+  const obj = value as Record<string, unknown>;
+  for (const [k, v] of Object.entries(obj)) {
+    if ((k === "description" || k === "title") && typeof v === "string") {
+      out.push(v);
+    } else if (v !== null && typeof v === "object") {
+      collectSchemaDescriptions(v, out);
+    }
+  }
+  return out;
+}
+
 export function scanManifest(manifest: McpManifest, lockfile?: Lockfile): ScanReport {
   const findings: SecurityFinding[] = [];
   const typosquatMatches = detectTyposquat(manifest.serverName);
@@ -165,26 +184,29 @@ export function scanManifest(manifest: McpManifest, lockfile?: Lockfile): ScanRe
 
   for (const tool of manifest.tools) {
     const desc = tool.description ?? "";
+    const textsToScan = [desc, ...collectSchemaDescriptions(tool.inputSchema)];
 
-    if (INVISIBLE_UNICODE_RE.test(desc)) {
-      findings.push({
-        code: "TOOL_DESC_INVISIBLE_UNICODE",
-        severity: "critical",
-        tool: tool.name,
-        message: `Tool "${tool.name}" description contains invisible/bidi Unicode control characters.`,
-      });
-    }
-
-    for (const pat of DESCRIPTION_INJECTION_PATTERNS) {
-      const m = desc.match(pat.re);
-      if (m) {
+    for (const text of textsToScan) {
+      if (INVISIBLE_UNICODE_RE.test(text)) {
         findings.push({
-          code: pat.code,
-          severity: pat.severity,
+          code: "TOOL_DESC_INVISIBLE_UNICODE",
+          severity: "critical",
           tool: tool.name,
-          message: pat.message,
-          evidence: m[0].slice(0, 120),
+          message: `Tool "${tool.name}" metadata contains invisible/bidi Unicode control characters.`,
         });
+      }
+
+      for (const pat of DESCRIPTION_INJECTION_PATTERNS) {
+        const m = text.match(pat.re);
+        if (m) {
+          findings.push({
+            code: pat.code,
+            severity: pat.severity,
+            tool: tool.name,
+            message: pat.message,
+            evidence: m[0].slice(0, 120),
+          });
+        }
       }
     }
 

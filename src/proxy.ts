@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { AuditLedger } from "./audit.js";
 import { CircuitBreaker } from "./breaker.js";
 import { DEFAULT_POLICY, evaluateToolCall } from "./policy.js";
-import { sanitizeToolOutput } from "./sanitizer.js";
+import { redactSecretsDeep, sanitizeToolOutput } from "./sanitizer.js";
 import { scanManifest } from "./scanner.js";
 import type { FirewallPolicy, JsonRpcMessage, Lockfile, McpToolDefinition, SecurityFinding } from "./types.js";
 
@@ -207,8 +207,9 @@ export class McpFirewall {
         }
         let text = block.text;
         const maxBytes = this.policy.guards.maxOutputBytes;
-        if (Buffer.byteLength(text, "utf8") > maxBytes) {
-          text = text.slice(0, maxBytes) + "\n[MCP-SHIELD TRUNCATED: output exceeded maxOutputBytes]";
+        const buf = Buffer.from(text, "utf8");
+        if (buf.byteLength > maxBytes) {
+          text = buf.subarray(0, maxBytes).toString("utf8") + "\n[MCP-SHIELD TRUNCATED: output exceeded maxOutputBytes]";
           anySanitized = true;
         }
 
@@ -223,6 +224,24 @@ export class McpFirewall {
         }
         return { ...block, text: san.sanitizedText };
       });
+
+      const cleanedStructured =
+        resultObj.structuredContent !== undefined && this.policy.guards.redactSecrets
+          ? (() => {
+              const r = redactSecretsDeep(resultObj.structuredContent);
+              if (r.redactedCount > 0) {
+                anySanitized = true;
+                allFindings.push({
+                  code: "SECRET_REDACTED_IN_STRUCTURED_CONTENT",
+                  severity: "high" as const,
+                  message: `Redacted ${r.redactedCount} secret(s) (${r.types.join(", ")}) from structuredContent.`,
+                  evidence: r.types.join(","),
+                });
+                maxRisk = Math.max(maxRisk, 40);
+              }
+              return r.value;
+            })()
+          : resultObj.structuredContent;
 
       if (anyBlocked) {
         this.audit.record({
@@ -249,6 +268,7 @@ export class McpFirewall {
         result: {
           ...resultObj,
           content: cleaned,
+          ...(cleanedStructured !== undefined ? { structuredContent: cleanedStructured } : {}),
           isError: anyBlocked ? true : resultObj.isError,
         },
       };

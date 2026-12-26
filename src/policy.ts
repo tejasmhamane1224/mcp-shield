@@ -28,8 +28,20 @@ export const DEFAULT_POLICY: FirewallPolicy = {
   },
 };
 
-const DESTRUCTIVE_SQL_RE = /\b(DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE|ALTER\s+TABLE\s+.*\s+DROP|DELETE\s+FROM\s+[`"\w.]+(?:\s*;|\s*$))/i;
+const DESTRUCTIVE_SQL_RE =
+  /\b(DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE|ALTER\s+TABLE\s+.*\s+DROP|DELETE\s+FROM\s+[`"\w.]+(?:\s+WHERE\s+(?:1\s*=\s*1|true)\b|\s*;|\s*$))/i;
 const PATH_TRAVERSAL_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
+
+function expandEncodedVariants(value: string): string[] {
+  const out = [value];
+  try {
+    const decoded = decodeURIComponent(value);
+    if (decoded !== value) out.push(decoded);
+  } catch {
+    // Ignore malformed percent sequences
+  }
+  return out;
+}
 
 function globToRegExp(pattern: string): RegExp {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
@@ -57,40 +69,42 @@ export function evaluateToolCall(
 
   // 1. Argument-level security guards (always run before allow rules)
   if (policy.guards.blockPathTraversal) {
-    for (const s of allStrings) {
-      if (PATH_TRAVERSAL_RE.test(s)) {
-        findings.push({
-          code: "PATH_TRAVERSAL_BLOCKED",
-          severity: "critical",
-          tool: toolName,
-          message: `Blocked path traversal sequence in arguments to "${toolName}".`,
-          evidence: s.slice(0, 120),
-        });
-        return {
-          action: "deny",
-          rule: "guard:path_traversal",
-          reason: "Path traversal ('..') detected in tool arguments.",
-          findings,
-          redactionTypes: [],
-        };
-      }
-      const lower = s.toLowerCase();
-      for (const sensitive of policy.guards.sensitivePathPatterns) {
-        if (lower.includes(sensitive.toLowerCase())) {
+    for (const rawStr of allStrings) {
+      for (const s of expandEncodedVariants(rawStr)) {
+        if (PATH_TRAVERSAL_RE.test(s)) {
           findings.push({
-            code: "SENSITIVE_PATH_BLOCKED",
+            code: "PATH_TRAVERSAL_BLOCKED",
             severity: "critical",
             tool: toolName,
-            message: `Blocked access to sensitive path matching "${sensitive}".`,
-            evidence: sensitive,
+            message: `Blocked path traversal sequence in arguments to "${toolName}".`,
+            evidence: s.slice(0, 120),
           });
           return {
             action: "deny",
-            rule: "guard:sensitive_path",
-            reason: `Argument references protected path pattern "${sensitive}".`,
+            rule: "guard:path_traversal",
+            reason: "Path traversal ('..') detected in tool arguments.",
             findings,
             redactionTypes: [],
           };
+        }
+        const lower = s.toLowerCase();
+        for (const sensitive of policy.guards.sensitivePathPatterns) {
+          if (lower.includes(sensitive.toLowerCase())) {
+            findings.push({
+              code: "SENSITIVE_PATH_BLOCKED",
+              severity: "critical",
+              tool: toolName,
+              message: `Blocked access to sensitive path matching "${sensitive}".`,
+              evidence: sensitive,
+            });
+            return {
+              action: "deny",
+              rule: "guard:sensitive_path",
+              reason: `Argument references protected path pattern "${sensitive}".`,
+              findings,
+              redactionTypes: [],
+            };
+          }
         }
       }
     }
